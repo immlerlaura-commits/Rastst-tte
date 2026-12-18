@@ -21,15 +21,15 @@
             user-select: none;
         }
 
-        /* Text bleibt ruhig und unantastbar in der Mitte */
+        /* Text bleibt ruhig in der Mitte */
         .center-text {
             position: relative;
             z-index: 10;
             pointer-events: none;
-            text-shadow: 0 0 12px #111111;
+            text-shadow: 0 0 14px #111111;
         }
 
-        /* Die 7 schwebenden Klang-Punkte */
+        /* Die 7 suchenden Klang-Punkte */
         .orb {
             position: fixed;
             top: 0;
@@ -59,6 +59,11 @@
         .orb:hover .ring {
             border-color: rgba(234, 234, 234, 0.75);
             transform: scale(1.15);
+        }
+
+        /* Aktive Punkte haben einen etwas deutlicheren Ring */
+        .orb.playing .ring {
+            border-color: rgba(234, 234, 234, 0.55);
         }
 
         /* Winziges Play-Symbol im Zentrum */
@@ -94,16 +99,16 @@
         }
 
         .orb.playing .pulse-wave {
-            animation: echo 2.6s infinite ease-out;
+            animation: echo 2.8s infinite ease-out;
         }
 
         @keyframes echo {
             0% {
                 transform: scale(1);
-                opacity: 0.65;
+                opacity: 0.6;
             }
             100% {
-                transform: scale(2.4);
+                transform: scale(2.5);
                 opacity: 0;
             }
         }
@@ -117,7 +122,7 @@
     </div>
 
     <script>
-        // Hier die Dateinamen deiner 7 Tracks eintragen (liegen im selben GitHub-Ordner)
+        // Dateinamen deiner 7 Tracks
         const tracks = [
             'track1.mp3',
             'track2.mp3',
@@ -129,8 +134,6 @@
         ];
 
         const orbs = [];
-        let currentAudio = null;
-        let currentOrb = null;
 
         tracks.forEach((src) => {
             const el = document.createElement('div');
@@ -143,79 +146,94 @@
             document.body.appendChild(el);
 
             const audio = new Audio(src);
+            const padding = 50;
 
-            // Startposition zufällig auf dem Bildschirm verteilen (mit Abstand zum Rand)
-            const padding = 45;
             const orbData = {
                 el: el,
                 audio: audio,
+                isPlaying: false,
                 x: padding + Math.random() * (window.innerWidth - padding * 2),
                 y: padding + Math.random() * (window.innerHeight - padding * 2),
-                // Sehr langsame, sanfte Bewegungsgeschwindigkeit
-                vx: (Math.random() - 0.5) * 0.45,
-                vy: (Math.random() - 0.5) * 0.45
+                // Bewegung über Winkel und Zielgeschwindigkeit für organische Kurven
+                angle: Math.random() * Math.PI * 2,
+                turnSpeed: 0,
+                currentSpeed: 0.12 + Math.random() * 0.1,
+                targetSpeed: 0.15,
+                // Timer für Richtungswechsel und kleine Entdecker-Pausen
+                decisionTimer: Math.floor(Math.random() * 180)
             };
 
-            // Falls eine Achse fast 0 ist, minimalen Schub geben
-            if (Math.abs(orbData.vx) < 0.12) orbData.vx = 0.18 * (Math.random() < 0.5 ? 1 : -1);
-            if (Math.abs(orbData.vy) < 0.12) orbData.vy = 0.18 * (Math.random() < 0.5 ? 1 : -1);
-
             el.addEventListener('click', () => {
-                // Wenn genau dieser Track schon läuft -> pausieren
-                if (currentAudio === audio && !audio.paused) {
+                // Jeden Punkt völlig unabhängig an- und ausschalten
+                if (orbData.isPlaying) {
                     audio.pause();
                     el.classList.remove('playing');
-                    currentAudio = null;
-                    currentOrb = null;
-                    return;
-                }
-
-                // Falls ein anderer Track läuft -> diesen zuerst stoppen
-                if (currentAudio) {
-                    currentAudio.pause();
-                    currentOrb.classList.remove('playing');
-                }
-
-                // Neuen Track starten
-                audio.play().then(() => {
+                    orbData.isPlaying = false;
+                } else {
+                    orbData.isPlaying = true;
                     el.classList.add('playing');
-                    currentAudio = audio;
-                    currentOrb = el;
-                }).catch(() => {
-                    // Falls die MP3-Datei noch nicht hochgeladen wurde, pulsiert es trotzdem kurz als Vorschau
-                    el.classList.add('playing');
-                    currentAudio = audio;
-                    currentOrb = el;
-                });
+                    audio.play().catch(() => {
+                        // Bleibt optisch aktiv zum Testen, auch wenn MP3 noch fehlt
+                    });
+                }
             });
 
-            // Wenn der Track zu Ende ist, Pulsieren beenden
+            // Wenn ein Track von selbst endet, wieder auf Pause setzen
             audio.addEventListener('ended', () => {
                 el.classList.remove('playing');
-                if (currentAudio === audio) {
-                    currentAudio = null;
-                    currentOrb = null;
-                }
+                orbData.isPlaying = false;
             });
 
             orbs.push(orbData);
         });
 
-        // Animations-Schleife für das sanfte Schweben
         function animate() {
-            const padding = 35;
+            const padding = 40;
             const maxX = window.innerWidth - padding;
             const maxY = window.innerHeight - padding;
 
             orbs.forEach(orb => {
-                orb.x += orb.vx;
-                orb.y += orb.vy;
+                orb.decisionTimer--;
 
-                // Sanft an den Bildschirmrändern umkehren
-                if (orb.x <= padding) { orb.x = padding; orb.vx *= -1; }
-                if (orb.x >= maxX) { orb.x = maxX; orb.vx *= -1; }
-                if (orb.y <= padding) { orb.y = padding; orb.vy *= -1; }
-                if (orb.y >= maxY) { orb.y = maxY; orb.vy *= -1; }
+                // Regelmäßig neu entscheiden: Weiterziehen, Kurve drehen oder kurz verharren
+                if (orb.decisionTimer <= 0) {
+                    const action = Math.random();
+                    if (action < 0.22) {
+                        // Kurz stehen bleiben und "lauschen" (ca. 2 bis 4 Sekunden)
+                        orb.targetSpeed = 0;
+                        orb.turnSpeed = 0;
+                        orb.decisionTimer = 120 + Math.floor(Math.random() * 140);
+                    } else {
+                        // Gemächlich in eine leicht veränderte Richtung weiterwandern
+                        orb.targetSpeed = 0.08 + Math.random() * 0.14; // Sehr ruhiges Tempo
+                        orb.turnSpeed = (Math.random() - 0.5) * 0.015; // Sanfte Kurven
+                        orb.decisionTimer = 150 + Math.floor(Math.random() * 200);
+                    }
+                }
+
+                // Sanftes Abbremsen und Beschleunigen (Trägheit)
+                orb.currentSpeed += (orb.targetSpeed - orb.currentSpeed) * 0.025;
+                orb.angle += orb.turnSpeed;
+
+                orb.x += Math.cos(orb.angle) * orb.currentSpeed;
+                orb.y += Math.sin(orb.angle) * orb.currentSpeed;
+
+                // Sanftes Umdrehen vor den Bildschirmrändern (ohne hartes Abprallen)
+                if (orb.x < padding) {
+                    orb.x = padding;
+                    orb.angle = Math.PI - orb.angle;
+                } else if (orb.x > maxX) {
+                    orb.x = maxX;
+                    orb.angle = Math.PI - orb.angle;
+                }
+
+                if (orb.y < padding) {
+                    orb.y = padding;
+                    orb.angle = -orb.angle;
+                } else if (orb.y > maxY) {
+                    orb.y = maxY;
+                    orb.angle = -orb.angle;
+                }
 
                 orb.el.style.transform = `translate3d(${orb.x}px, ${orb.y}px, 0)`;
             });
