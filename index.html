@@ -146,6 +146,8 @@
             document.body.appendChild(el);
 
             const audio = new Audio(src);
+            audio.loop = true; // Endlosschleife aktiviert
+
             const padding = 50;
 
             const orbData = {
@@ -154,17 +156,14 @@
                 isPlaying: false,
                 x: padding + Math.random() * (window.innerWidth - padding * 2),
                 y: padding + Math.random() * (window.innerHeight - padding * 2),
-                // Bewegung über Winkel und Zielgeschwindigkeit für organische Kurven
                 angle: Math.random() * Math.PI * 2,
                 turnSpeed: 0,
                 currentSpeed: 0.12 + Math.random() * 0.1,
                 targetSpeed: 0.15,
-                // Timer für Richtungswechsel und kleine Entdecker-Pausen
                 decisionTimer: Math.floor(Math.random() * 180)
             };
 
             el.addEventListener('click', () => {
-                // Jeden Punkt völlig unabhängig an- und ausschalten
                 if (orbData.isPlaying) {
                     audio.pause();
                     el.classList.remove('playing');
@@ -178,12 +177,6 @@
                 }
             });
 
-            // Wenn ein Track von selbst endet, wieder auf Pause setzen
-            audio.addEventListener('ended', () => {
-                el.classList.remove('playing');
-                orbData.isPlaying = false;
-            });
-
             orbs.push(orbData);
         });
 
@@ -195,30 +188,25 @@
             orbs.forEach(orb => {
                 orb.decisionTimer--;
 
-                // Regelmäßig neu entscheiden: Weiterziehen, Kurve drehen oder kurz verharren
                 if (orb.decisionTimer <= 0) {
                     const action = Math.random();
                     if (action < 0.22) {
-                        // Kurz stehen bleiben und "lauschen" (ca. 2 bis 4 Sekunden)
                         orb.targetSpeed = 0;
                         orb.turnSpeed = 0;
                         orb.decisionTimer = 120 + Math.floor(Math.random() * 140);
                     } else {
-                        // Gemächlich in eine leicht veränderte Richtung weiterwandern
-                        orb.targetSpeed = 0.08 + Math.random() * 0.14; // Sehr ruhiges Tempo
-                        orb.turnSpeed = (Math.random() - 0.5) * 0.015; // Sanfte Kurven
+                        orb.targetSpeed = 0.08 + Math.random() * 0.14;
+                        orb.turnSpeed = (Math.random() - 0.5) * 0.015;
                         orb.decisionTimer = 150 + Math.floor(Math.random() * 200);
                     }
                 }
 
-                // Sanftes Abbremsen und Beschleunigen (Trägheit)
                 orb.currentSpeed += (orb.targetSpeed - orb.currentSpeed) * 0.025;
                 orb.angle += orb.turnSpeed;
 
                 orb.x += Math.cos(orb.angle) * orb.currentSpeed;
                 orb.y += Math.sin(orb.angle) * orb.currentSpeed;
 
-                // Sanftes Umdrehen vor den Bildschirmrändern (ohne hartes Abprallen)
                 if (orb.x < padding) {
                     orb.x = padding;
                     orb.angle = Math.PI - orb.angle;
