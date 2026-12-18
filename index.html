@@ -11,105 +11,219 @@
             font-family: "Courier New", Courier, monospace;
             font-size: 12px;
             line-height: 1.8;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
             height: 100vh;
             margin: 0;
-            text-align: center;
-        }
-        /* Ruhiges Schallkreis-Symbol */
-        .sound-icon {
-            position: relative;
-            width: 24px;
-            height: 24px;
+            overflow: hidden;
             display: flex;
             justify-content: center;
             align-items: center;
-            margin-bottom: 20px;
+            text-align: center;
+            user-select: none;
         }
-        .sound-icon .dot {
-            width: 4px;
-            height: 4px;
-            background-color: #eaeaea;
-            border-radius: 50%;
-            opacity: 0.8;
+
+        /* Text bleibt ruhig und unantastbar in der Mitte */
+        .center-text {
+            position: relative;
+            z-index: 10;
+            pointer-events: none;
+            text-shadow: 0 0 12px #111111;
         }
-        .sound-icon .ring {
+
+        /* Die 7 schwebenden Klang-Punkte */
+        .orb {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 44px;
+            height: 44px;
+            margin-left: -22px;
+            margin-top: -22px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            z-index: 5;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Äußerer Ring signalisiert dezent Interaktivität */
+        .orb .ring {
             position: absolute;
-            width: 14px;
-            height: 14px;
+            width: 24px;
+            height: 24px;
+            border: 1px solid rgba(234, 234, 234, 0.22);
+            border-radius: 50%;
+            transition: border-color 0.4s ease, transform 0.4s ease;
+        }
+
+        .orb:hover .ring {
+            border-color: rgba(234, 234, 234, 0.75);
+            transform: scale(1.15);
+        }
+
+        /* Winziges Play-Symbol im Zentrum */
+        .orb .symbol {
+            width: 0;
+            height: 0;
+            border-style: solid;
+            border-width: 3.5px 0 3.5px 6px;
+            border-color: transparent transparent transparent rgba(234, 234, 234, 0.75);
+            margin-left: 1.5px;
+            transition: all 0.2s ease;
+        }
+
+        /* Im aktiven Zustand wird das Play-Dreieck zu Pause-Strichen */
+        .orb.playing .symbol {
+            width: 5px;
+            height: 7px;
+            border: none;
+            border-left: 1.5px solid #eaeaea;
+            border-right: 1.5px solid #eaeaea;
+            margin-left: 0;
+        }
+
+        /* Pulsierende Echo-Welle (nur aktiv wenn abgespielt wird) */
+        .orb .pulse-wave {
+            position: absolute;
+            width: 24px;
+            height: 24px;
             border: 1px solid #eaeaea;
             border-radius: 50%;
-            opacity: 0.25;
-            transition: transform 0.6s ease, opacity 0.6s ease;
+            opacity: 0;
+            pointer-events: none;
         }
-        /* Sanfte Bewegung nur wenn Audio abgespielt wird */
-        .sound-icon.playing .ring {
-            animation: echo 2.4s infinite ease-out;
+
+        .orb.playing .pulse-wave {
+            animation: echo 2.6s infinite ease-out;
         }
+
         @keyframes echo {
             0% {
-                transform: scale(0.8);
-                opacity: 0.6;
+                transform: scale(1);
+                opacity: 0.65;
             }
             100% {
-                transform: scale(1.9);
+                transform: scale(2.4);
                 opacity: 0;
             }
-        }
-        button {
-            background: none;
-            border: 1px solid #333333;
-            color: #eaeaea;
-            font-family: "Courier New", Courier, monospace;
-            font-size: 11px;
-            padding: 6px 14px;
-            margin-top: 24px;
-            cursor: pointer;
-            transition: border-color 0.3s;
-        }
-        button:hover {
-            border-color: #eaeaea;
         }
     </style>
 </head>
 <body>
-    <div class="sound-icon" id="soundIcon">
-        <div class="ring"></div>
-        <div class="dot"></div>
-    </div>
 
-    <div>
+    <div class="center-text">
         Listen to us soon ...<br>
         Zwischendeutschland hören
     </div>
 
-    <button id="playBtn">▶ teaser hören</button>
-    <audio id="audio" src="teaser.mp3"></audio>
-
     <script>
-        const audio = document.getElementById('audio');
-        const btn = document.getElementById('playBtn');
-        const icon = document.getElementById('soundIcon');
+        // Hier die Dateinamen deiner 7 Tracks eintragen (liegen im selben GitHub-Ordner)
+        const tracks = [
+            'track1.mp3',
+            'track2.mp3',
+            'track3.mp3',
+            'track4.mp3',
+            'track5.mp3',
+            'track6.mp3',
+            'track7.mp3'
+        ];
 
-        btn.addEventListener('click', () => {
-            if (audio.paused) {
-                audio.play();
-                btn.textContent = '❚❚ pause';
-                icon.classList.add('playing');
-            } else {
-                audio.pause();
-                btn.textContent = '▶ teaser hören';
-                icon.classList.remove('playing');
-            }
+        const orbs = [];
+        let currentAudio = null;
+        let currentOrb = null;
+
+        tracks.forEach((src) => {
+            const el = document.createElement('div');
+            el.className = 'orb';
+            el.innerHTML = `
+                <div class="pulse-wave"></div>
+                <div class="ring"></div>
+                <div class="symbol"></div>
+            `;
+            document.body.appendChild(el);
+
+            const audio = new Audio(src);
+
+            // Startposition zufällig auf dem Bildschirm verteilen (mit Abstand zum Rand)
+            const padding = 45;
+            const orbData = {
+                el: el,
+                audio: audio,
+                x: padding + Math.random() * (window.innerWidth - padding * 2),
+                y: padding + Math.random() * (window.innerHeight - padding * 2),
+                // Sehr langsame, sanfte Bewegungsgeschwindigkeit
+                vx: (Math.random() - 0.5) * 0.45,
+                vy: (Math.random() - 0.5) * 0.45
+            };
+
+            // Falls eine Achse fast 0 ist, minimalen Schub geben
+            if (Math.abs(orbData.vx) < 0.12) orbData.vx = 0.18 * (Math.random() < 0.5 ? 1 : -1);
+            if (Math.abs(orbData.vy) < 0.12) orbData.vy = 0.18 * (Math.random() < 0.5 ? 1 : -1);
+
+            el.addEventListener('click', () => {
+                // Wenn genau dieser Track schon läuft -> pausieren
+                if (currentAudio === audio && !audio.paused) {
+                    audio.pause();
+                    el.classList.remove('playing');
+                    currentAudio = null;
+                    currentOrb = null;
+                    return;
+                }
+
+                // Falls ein anderer Track läuft -> diesen zuerst stoppen
+                if (currentAudio) {
+                    currentAudio.pause();
+                    currentOrb.classList.remove('playing');
+                }
+
+                // Neuen Track starten
+                audio.play().then(() => {
+                    el.classList.add('playing');
+                    currentAudio = audio;
+                    currentOrb = el;
+                }).catch(() => {
+                    // Falls die MP3-Datei noch nicht hochgeladen wurde, pulsiert es trotzdem kurz als Vorschau
+                    el.classList.add('playing');
+                    currentAudio = audio;
+                    currentOrb = el;
+                });
+            });
+
+            // Wenn der Track zu Ende ist, Pulsieren beenden
+            audio.addEventListener('ended', () => {
+                el.classList.remove('playing');
+                if (currentAudio === audio) {
+                    currentAudio = null;
+                    currentOrb = null;
+                }
+            });
+
+            orbs.push(orbData);
         });
 
-        audio.addEventListener('ended', () => {
-            btn.textContent = '▶ teaser hören';
-            icon.classList.remove('playing');
-        });
+        // Animations-Schleife für das sanfte Schweben
+        function animate() {
+            const padding = 35;
+            const maxX = window.innerWidth - padding;
+            const maxY = window.innerHeight - padding;
+
+            orbs.forEach(orb => {
+                orb.x += orb.vx;
+                orb.y += orb.vy;
+
+                // Sanft an den Bildschirmrändern umkehren
+                if (orb.x <= padding) { orb.x = padding; orb.vx *= -1; }
+                if (orb.x >= maxX) { orb.x = maxX; orb.vx *= -1; }
+                if (orb.y <= padding) { orb.y = padding; orb.vy *= -1; }
+                if (orb.y >= maxY) { orb.y = maxY; orb.vy *= -1; }
+
+                orb.el.style.transform = `translate3d(${orb.x}px, ${orb.y}px, 0)`;
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
     </script>
 </body>
 </html>
