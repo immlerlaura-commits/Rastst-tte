@@ -85,16 +85,9 @@
         .orb.playing .pulse-wave {
             animation: echo 2.8s infinite ease-out;
         }
-        .orb.playing.resonating .pulse-wave {
-            animation: echo-resonance 2.1s infinite ease-out;
-        }
         @keyframes echo {
             0% { transform: scale(1); opacity: 0.6; }
             100% { transform: scale(2.5); opacity: 0; }
-        }
-        @keyframes echo-resonance {
-            0% { transform: scale(1); opacity: 0.75; }
-            100% { transform: scale(3.1); opacity: 0; }
         }
     </style>
 </head>
@@ -119,15 +112,16 @@
                 masterLimiter.release.value = 0.15;
                 masterLimiter.connect(audioCtx.destination);
 
+                // Kleiner, dezenter Echo-Raum
                 const delay = audioCtx.createDelay(2.0);
-                delay.delayTime.value = 0.38;
+                delay.delayTime.value = 0.24;
                 const feedback = audioCtx.createGain();
-                feedback.gain.value = 0.42;
+                feedback.gain.value = 0.28;
                 const dampFilter = audioCtx.createBiquadFilter();
                 dampFilter.type = 'lowpass';
-                dampFilter.frequency.value = 1800;
+                dampFilter.frequency.value = 1350;
                 const wetMaster = audioCtx.createGain();
-                wetMaster.gain.value = 0.65;
+                wetMaster.gain.value = 0.45;
 
                 sharedDelayInput = audioCtx.createGain();
                 sharedDelayInput.connect(delay);
@@ -139,36 +133,67 @@
             }
             if (audioCtx.state === 'suspended') audioCtx.resume();
         }
-        function triggerSubtleClick(isConnect, panPos) {
+         function triggerSubtleMurmur(isConnect, panPos) {
             if (!audioCtx || !masterLimiter) return;
             const now = audioCtx.currentTime;
-            const osc = audioCtx.createOscillator();
-            const filter = audioCtx.createBiquadFilter();
+            const dur = isConnect ? 0.38 : 0.28;
+
+            // Tiefer, weicher Stimmkern + sanfte Silben-Modulation
+            const voice = audioCtx.createOscillator();
+            const lfo = audioCtx.createOscillator();
+            const lfoGain = audioCtx.createGain();
+
+            voice.type = 'sawtooth';
+            const baseFreq = isConnect ? 118 : 108;
+            voice.frequency.setValueAtTime(baseFreq, now);
+            voice.frequency.linearRampToValueAtTime(isConnect ? 132 : 96, now + dur * 0.55);
+            voice.frequency.linearRampToValueAtTime(isConnect ? 112 : 88, now + dur);
+
+            lfo.type = 'sine';
+            lfo.frequency.value = isConnect ? 11 : 8;
+            lfoGain.gain.value = 14;
+            lfo.connect(lfoGain);
+            lfoGain.connect(voice.frequency);
+
+            // Zwei Vokal-Formantfilter für abstraktes Murmeln ("o-u-m")
+            const f1 = audioCtx.createBiquadFilter();
+            f1.type = 'bandpass';
+            f1.frequency.setValueAtTime(310, now);
+            f1.frequency.linearRampToValueAtTime(420, now + dur * 0.5);
+            f1.frequency.linearRampToValueAtTime(280, now + dur);
+            f1.Q.value = 4.5;
+
+            const f2 = audioCtx.createBiquadFilter();
+            f2.type = 'bandpass';
+            f2.frequency.setValueAtTime(760, now);
+            f2.frequency.linearRampToValueAtTime(640, now + dur);
+            f2.Q.value = 5.5;
+
             const env = audioCtx.createGain();
-            const panner = audioCtx.createStereoPanner();
-
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(isConnect ? 260 : 390, now);
-            osc.frequency.exponentialRampToValueAtTime(isConnect ? 520 : 190, now + 0.055);
-            filter.type = 'bandpass';
-            filter.frequency.value = 650;
-            filter.Q.value = 2.5;
-
+            const peak = isConnect ? 0.055 : 0.035;
             env.gain.setValueAtTime(0.0001, now);
-            env.gain.linearRampToValueAtTime(isConnect ? 0.032 : 0.022, now + 0.006);
-            env.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+            env.gain.linearRampToValueAtTime(peak, now + 0.07);
+            env.gain.setValueAtTime(peak * 0.85, now + dur * 0.6);
+            env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
+            const panner = audioCtx.createStereoPanner();
             panner.pan.value = Math.max(-0.75, Math.min(0.75, panPos));
-            osc.connect(filter);
-            filter.connect(env);
+
+            voice.connect(f1);
+            voice.connect(f2);
+            f1.connect(env);
+            f2.connect(env);
             env.connect(panner);
             panner.connect(masterLimiter);
             panner.connect(sharedDelayInput);
 
-            osc.start(now);
-            osc.stop(now + 0.08);
+            voice.start(now);
+            lfo.start(now);
+            voice.stop(now + dur + 0.02);
+            lfo.stop(now + dur + 0.02);
         }
-        const orbs = [], activePairs = new Set(), FADE_TIME = 1.6, CONNECT_DIST = 155, DISCONNECT_DIST = 185;
+
+        const orbs = [], activePairs = new Set(), FADE_TIME = 1.6, CONNECT_DIST = 80, DISCONNECT_DIST = 105;
 
         tracks.forEach((src) => {
             const el = document.createElement('div');
@@ -206,13 +231,12 @@
                     orbData.audioNodes = { source, panner, gain, reverbSend };
                 } catch (e) {}
             }
-
             el.addEventListener('click', () => {
                 initAudioContext();
                 setupWebAudio();
                 if (orbData.isPlaying) {
                     orbData.isPlaying = false;
-                    el.classList.remove('playing', 'resonating');
+                    el.classList.remove('playing');
                     clearTimeout(orbData.pauseTimeout);
                     orbData.pauseTimeout = setTimeout(() => { if (!orbData.isPlaying) audio.pause(); }, FADE_TIME * 1000 + 100);
                 } else {
@@ -244,19 +268,16 @@
                         b.proximityBoost = Math.max(b.proximityBoost, strength);
                         if (dist < CONNECT_DIST && !activePairs.has(pairKey)) {
                             activePairs.add(pairKey);
-                            triggerSubtleClick(true, midPan);
+                            triggerSubtleMurmur(true, midPan);
                         }
                     } else if (activePairs.has(pairKey)) {
                         activePairs.delete(pairKey);
-                        triggerSubtleClick(false, midPan);
+                        triggerSubtleMurmur(false, midPan);
                     }
                 }
             }
 
             orbs.forEach(orb => {
-                if (orb.isPlaying && orb.proximityBoost > 0.15) orb.el.classList.add('resonating');
-                else orb.el.classList.remove('resonating');
-
                 orb.decisionTimer--;
                 if (orb.decisionTimer <= 0) {
                     if (Math.random() < 0.22) { orb.targetSpeed = 0; orb.turnSpeed = 0; orb.decisionTimer = 120 + Math.floor(Math.random() * 140); }
@@ -283,7 +304,7 @@
                 const distanceAttenuation = 1 - Math.min(1, distCenter / maxDistFromCenter) * 0.35;
                 const smoothFade = orb.fadeLevel * orb.fadeLevel * (3 - 2 * orb.fadeLevel);
                 const finalVolume = Math.max(0, Math.min(1, smoothFade * groupBalance * distanceAttenuation));
-                const wetSendLevel = finalVolume * (orb.proximityBoost * 0.85);
+                const wetSendLevel = finalVolume * (orb.proximityBoost * 0.55);
 
                 if (orb.audioNodes && audioCtx) {
                     const now = audioCtx.currentTime;
