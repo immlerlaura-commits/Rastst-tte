@@ -133,72 +133,7 @@
             }
             if (audioCtx.state === 'suspended') audioCtx.resume();
         }
-          function triggerSubtleMurmur(isConnect, panPos) {
-            if (!audioCtx || !masterLimiter) return;
-            const now = audioCtx.currentTime;
-            const dur = isConnect ? 0.58 : 0.42;
-
-            const v1 = audioCtx.createOscillator();
-            const v2 = audioCtx.createOscillator();
-            const lfo = audioCtx.createOscillator();
-            const lfoGain = audioCtx.createGain();
-
-            v1.type = 'sawtooth';
-            v2.type = 'triangle';
-            const fStart = isConnect ? 128 : 116;
-            const fMid = isConnect ? 148 : 104;
-            const fEnd = isConnect ? 118 : 92;
-
-            v1.frequency.setValueAtTime(fStart, now);
-            v1.frequency.linearRampToValueAtTime(fMid, now + dur * 0.45);
-            v1.frequency.linearRampToValueAtTime(fEnd, now + dur);
-
-            v2.frequency.setValueAtTime(fStart * 1.015, now);
-            v2.frequency.linearRampToValueAtTime(fMid * 0.985, now + dur * 0.45);
-            v2.frequency.linearRampToValueAtTime(fEnd * 1.01, now + dur);
-
-            lfo.type = 'sine';
-            lfo.frequency.value = isConnect ? 10 : 7.5;
-            lfoGain.gain.value = 18;
-            lfo.connect(lfoGain);
-            lfoGain.connect(v1.frequency);
-            lfoGain.connect(v2.frequency);
-
-            const f1 = audioCtx.createBiquadFilter();
-            f1.type = 'bandpass';
-            f1.frequency.setValueAtTime(340, now);
-            f1.frequency.linearRampToValueAtTime(490, now + dur * 0.45);
-            f1.frequency.linearRampToValueAtTime(310, now + dur);
-            f1.Q.value = 3.2;
-
-            const f2 = audioCtx.createBiquadFilter();
-            f2.type = 'bandpass';
-            f2.frequency.setValueAtTime(840, now);
-            f2.frequency.linearRampToValueAtTime(710, now + dur);
-            f2.Q.value = 4.0;
-
-            const env = audioCtx.createGain();
-            const peak = isConnect ? 0.18 : 0.11;
-            env.gain.setValueAtTime(0.0001, now);
-            env.gain.linearRampToValueAtTime(peak, now + 0.09);
-            env.gain.setValueAtTime(peak * 0.85, now + dur * 0.65);
-            env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-
-            const panner = audioCtx.createStereoPanner();
-            panner.pan.value = Math.max(-0.75, Math.min(0.75, panPos));
-
-            v1.connect(f1); v2.connect(f1);
-            v1.connect(f2); v2.connect(f2);
-            f1.connect(env); f2.connect(env);
-            env.connect(panner);
-            panner.connect(masterLimiter);
-            panner.connect(sharedDelayInput);
-
-            v1.start(now); v2.start(now); lfo.start(now);
-            v1.stop(now + dur + 0.03); v2.stop(now + dur + 0.03); lfo.stop(now + dur + 0.03);
-        }
-
-        const orbs = [], activePairs = new Set(), FADE_TIME = 1.6, LOOP_XFADE = 2.2, CONNECT_DIST = 80, DISCONNECT_DIST = 105;
+        const orbs = [], FADE_TIME = 1.6, LOOP_XFADE = 2.2, PROXIMITY_DIST = 105;
         let frameCounter = 0;
 
         tracks.forEach((src) => {
@@ -284,6 +219,7 @@
             });
             orbs.push(orbData);
         });
+
         function animate() {
             frameCounter++;
             const padding = 40, maxX = window.innerWidth - padding, maxY = window.innerHeight - padding;
@@ -298,25 +234,15 @@
                         if (!orbs[i].isPlaying) continue;
                         for (let j = i + 1; j < orbs.length; j++) {
                             if (!orbs[j].isPlaying) continue;
-                            const a = orbs[i], b = orbs[j], pairKey = i + '-' + j;
+                            const a = orbs[i], b = orbs[j];
                             const dist = Math.hypot(b.x - a.x, b.y - a.y);
-                            const midPan = (((a.x + b.x) / 2) / window.innerWidth * 2 - 1) * 0.75;
-                            if (dist < DISCONNECT_DIST) {
-                                const strength = Math.max(0, 1 - (dist / DISCONNECT_DIST));
+                            if (dist < PROXIMITY_DIST) {
+                                const strength = Math.max(0, 1 - (dist / PROXIMITY_DIST));
                                 a.proximityBoost = Math.max(a.proximityBoost, strength);
                                 b.proximityBoost = Math.max(b.proximityBoost, strength);
-                                if (dist < CONNECT_DIST && !activePairs.has(pairKey)) {
-                                    activePairs.add(pairKey);
-                                    triggerSubtleMurmur(true, midPan);
-                                }
-                            } else if (activePairs.has(pairKey)) {
-                                activePairs.delete(pairKey);
-                                triggerSubtleMurmur(false, midPan);
                             }
                         }
                     }
-                } else {
-                    activePairs.clear();
                 }
             }
 
