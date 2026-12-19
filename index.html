@@ -40,6 +40,7 @@
             cursor: pointer;
             z-index: 5;
             -webkit-tap-highlight-color: transparent;
+            will-change: transform;
         }
         .orb .ring {
             position: absolute;
@@ -112,7 +113,6 @@
                 masterLimiter.release.value = 0.15;
                 masterLimiter.connect(audioCtx.destination);
 
-                // Kleiner, dezenter Echo-Raum
                 const delay = audioCtx.createDelay(2.0);
                 delay.delayTime.value = 0.24;
                 const feedback = audioCtx.createGain();
@@ -133,104 +133,127 @@
             }
             if (audioCtx.state === 'suspended') audioCtx.resume();
         }
-         function triggerSubtleMurmur(isConnect, panPos) {
+          function triggerSubtleMurmur(isConnect, panPos) {
             if (!audioCtx || !masterLimiter) return;
             const now = audioCtx.currentTime;
-            const dur = isConnect ? 0.38 : 0.28;
+            const dur = isConnect ? 0.58 : 0.42;
 
-            // Tiefer, weicher Stimmkern + sanfte Silben-Modulation
-            const voice = audioCtx.createOscillator();
+            const v1 = audioCtx.createOscillator();
+            const v2 = audioCtx.createOscillator();
             const lfo = audioCtx.createOscillator();
             const lfoGain = audioCtx.createGain();
 
-            voice.type = 'sawtooth';
-            const baseFreq = isConnect ? 118 : 108;
-            voice.frequency.setValueAtTime(baseFreq, now);
-            voice.frequency.linearRampToValueAtTime(isConnect ? 132 : 96, now + dur * 0.55);
-            voice.frequency.linearRampToValueAtTime(isConnect ? 112 : 88, now + dur);
+            v1.type = 'sawtooth';
+            v2.type = 'triangle';
+            const fStart = isConnect ? 128 : 116;
+            const fMid = isConnect ? 148 : 104;
+            const fEnd = isConnect ? 118 : 92;
+
+            v1.frequency.setValueAtTime(fStart, now);
+            v1.frequency.linearRampToValueAtTime(fMid, now + dur * 0.45);
+            v1.frequency.linearRampToValueAtTime(fEnd, now + dur);
+
+            v2.frequency.setValueAtTime(fStart * 1.015, now);
+            v2.frequency.linearRampToValueAtTime(fMid * 0.985, now + dur * 0.45);
+            v2.frequency.linearRampToValueAtTime(fEnd * 1.01, now + dur);
 
             lfo.type = 'sine';
-            lfo.frequency.value = isConnect ? 11 : 8;
-            lfoGain.gain.value = 14;
+            lfo.frequency.value = isConnect ? 10 : 7.5;
+            lfoGain.gain.value = 18;
             lfo.connect(lfoGain);
-            lfoGain.connect(voice.frequency);
+            lfoGain.connect(v1.frequency);
+            lfoGain.connect(v2.frequency);
 
-            // Zwei Vokal-Formantfilter für abstraktes Murmeln ("o-u-m")
             const f1 = audioCtx.createBiquadFilter();
             f1.type = 'bandpass';
-            f1.frequency.setValueAtTime(310, now);
-            f1.frequency.linearRampToValueAtTime(420, now + dur * 0.5);
-            f1.frequency.linearRampToValueAtTime(280, now + dur);
-            f1.Q.value = 4.5;
+            f1.frequency.setValueAtTime(340, now);
+            f1.frequency.linearRampToValueAtTime(490, now + dur * 0.45);
+            f1.frequency.linearRampToValueAtTime(310, now + dur);
+            f1.Q.value = 3.2;
 
             const f2 = audioCtx.createBiquadFilter();
             f2.type = 'bandpass';
-            f2.frequency.setValueAtTime(760, now);
-            f2.frequency.linearRampToValueAtTime(640, now + dur);
-            f2.Q.value = 5.5;
+            f2.frequency.setValueAtTime(840, now);
+            f2.frequency.linearRampToValueAtTime(710, now + dur);
+            f2.Q.value = 4.0;
 
             const env = audioCtx.createGain();
-            const peak = isConnect ? 0.055 : 0.035;
+            const peak = isConnect ? 0.18 : 0.11;
             env.gain.setValueAtTime(0.0001, now);
-            env.gain.linearRampToValueAtTime(peak, now + 0.07);
-            env.gain.setValueAtTime(peak * 0.85, now + dur * 0.6);
+            env.gain.linearRampToValueAtTime(peak, now + 0.09);
+            env.gain.setValueAtTime(peak * 0.85, now + dur * 0.65);
             env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
             const panner = audioCtx.createStereoPanner();
             panner.pan.value = Math.max(-0.75, Math.min(0.75, panPos));
 
-            voice.connect(f1);
-            voice.connect(f2);
-            f1.connect(env);
-            f2.connect(env);
+            v1.connect(f1); v2.connect(f1);
+            v1.connect(f2); v2.connect(f2);
+            f1.connect(env); f2.connect(env);
             env.connect(panner);
             panner.connect(masterLimiter);
             panner.connect(sharedDelayInput);
 
-            voice.start(now);
-            lfo.start(now);
-            voice.stop(now + dur + 0.02);
-            lfo.stop(now + dur + 0.02);
+            v1.start(now); v2.start(now); lfo.start(now);
+            v1.stop(now + dur + 0.03); v2.stop(now + dur + 0.03); lfo.stop(now + dur + 0.03);
         }
 
-        const orbs = [], activePairs = new Set(), FADE_TIME = 1.6, CONNECT_DIST = 80, DISCONNECT_DIST = 105;
+        const orbs = [], activePairs = new Set(), FADE_TIME = 1.6, LOOP_XFADE = 2.2, CONNECT_DIST = 80, DISCONNECT_DIST = 105;
+        let frameCounter = 0;
 
         tracks.forEach((src) => {
             const el = document.createElement('div');
             el.className = 'orb';
             el.innerHTML = '<div class="pulse-wave"></div><div class="ring"></div><div class="symbol"></div>';
             document.body.appendChild(el);
-            const audio = new Audio(src);
-            audio.loop = true;
-            audio.crossOrigin = "anonymous";
-            const padding = 50;
 
+            const decks = [0, 1].map(() => {
+                const a = new Audio(src);
+                a.preload = 'none';
+                a.crossOrigin = 'anonymous';
+                return { audio: a, gain: null, vol: 0 };
+            });
+
+            const padding = 50;
             const orbData = {
-                el, audio, audioNodes: null, isPlaying: false, fadeLevel: 0, proximityBoost: 0, pauseTimeout: null,
+                el, decks, activeDeck: 0, isCrossfading: false, audioReady: false,
+                isPlaying: false, fadeLevel: 0, proximityBoost: 0, pauseTimeout: null,
                 x: padding + Math.random() * (window.innerWidth - padding * 2),
                 y: padding + Math.random() * (window.innerHeight - padding * 2),
                 angle: Math.random() * Math.PI * 2, turnSpeed: 0, currentSpeed: 0.12 + Math.random() * 0.1, targetSpeed: 0.15, decisionTimer: Math.floor(Math.random() * 180)
             };
 
             function setupWebAudio() {
-                if (orbData.audioNodes || !audioCtx) return;
+                if (orbData.audioReady || !audioCtx) return;
                 try {
-                    const source = audioCtx.createMediaElementSource(audio);
                     const panner = audioCtx.createStereoPanner();
                     panner.pan.value = 0;
-                    const gain = audioCtx.createGain();
-                    gain.gain.value = 0;
+                    const masterGain = audioCtx.createGain();
+                    masterGain.gain.value = 0;
                     const reverbSend = audioCtx.createGain();
                     reverbSend.gain.value = 0;
 
-                    source.connect(panner);
-                    panner.connect(gain);
-                    gain.connect(masterLimiter);
+                    decks.forEach((d) => {
+                        const srcNode = audioCtx.createMediaElementSource(d.audio);
+                        const deckGain = audioCtx.createGain();
+                        deckGain.gain.value = 0;
+                        srcNode.connect(deckGain);
+                        deckGain.connect(panner);
+                        d.gain = deckGain;
+                    });
+
+                    panner.connect(masterGain);
+                    masterGain.connect(masterLimiter);
                     panner.connect(reverbSend);
                     reverbSend.connect(sharedDelayInput);
-                    orbData.audioNodes = { source, panner, gain, reverbSend };
+
+                    orbData.panner = panner;
+                    orbData.masterGain = masterGain;
+                    orbData.reverbSend = reverbSend;
+                    orbData.audioReady = true;
                 } catch (e) {}
             }
+
             el.addEventListener('click', () => {
                 initAudioContext();
                 setupWebAudio();
@@ -238,42 +261,62 @@
                     orbData.isPlaying = false;
                     el.classList.remove('playing');
                     clearTimeout(orbData.pauseTimeout);
-                    orbData.pauseTimeout = setTimeout(() => { if (!orbData.isPlaying) audio.pause(); }, FADE_TIME * 1000 + 100);
+                    orbData.pauseTimeout = setTimeout(() => {
+                        if (!orbData.isPlaying) {
+                            decks.forEach(d => d.audio.pause());
+                            orbData.isCrossfading = false;
+                        }
+                    }, FADE_TIME * 1000 + 100);
                 } else {
                     clearTimeout(orbData.pauseTimeout);
                     orbData.isPlaying = true;
                     el.classList.add('playing');
-                    audio.play().catch(() => {});
+                    const cur = decks[orbData.activeDeck];
+                    if (cur.audio.paused) {
+                        cur.vol = 1;
+                        decks[1 - orbData.activeDeck].vol = 0;
+                        orbData.isCrossfading = false;
+                        cur.audio.play().catch(() => {});
+                    } else if (orbData.isCrossfading) {
+                        decks[1 - orbData.activeDeck].audio.play().catch(() => {});
+                    }
                 }
             });
             orbs.push(orbData);
         });
-
         function animate() {
+            frameCounter++;
             const padding = 40, maxX = window.innerWidth - padding, maxY = window.innerHeight - padding;
             const centerX = window.innerWidth / 2, centerY = window.innerHeight / 2, maxDistFromCenter = Math.hypot(centerX, centerY);
             const activeCount = orbs.filter(o => o.isPlaying).length;
             const groupBalance = activeCount > 0 ? 1 / Math.pow(activeCount, 0.34) : 1;
-            orbs.forEach(o => o.proximityBoost = 0);
 
-            for (let i = 0; i < orbs.length; i++) {
-                for (let j = i + 1; j < orbs.length; j++) {
-                    const a = orbs[i], b = orbs[j], pairKey = i + '-' + j;
-                    const dist = Math.hypot(b.x - a.x, b.y - a.y);
-                    const midPan = (((a.x + b.x) / 2) / window.innerWidth * 2 - 1) * 0.75;
-                    if (!a.isPlaying || !b.isPlaying) { activePairs.delete(pairKey); continue; }
-                    if (dist < DISCONNECT_DIST) {
-                        const strength = Math.max(0, 1 - (dist / DISCONNECT_DIST));
-                        a.proximityBoost = Math.max(a.proximityBoost, strength);
-                        b.proximityBoost = Math.max(b.proximityBoost, strength);
-                        if (dist < CONNECT_DIST && !activePairs.has(pairKey)) {
-                            activePairs.add(pairKey);
-                            triggerSubtleMurmur(true, midPan);
+            if (frameCounter % 6 === 0) {
+                orbs.forEach(o => o.proximityBoost = 0);
+                if (activeCount >= 2) {
+                    for (let i = 0; i < orbs.length; i++) {
+                        if (!orbs[i].isPlaying) continue;
+                        for (let j = i + 1; j < orbs.length; j++) {
+                            if (!orbs[j].isPlaying) continue;
+                            const a = orbs[i], b = orbs[j], pairKey = i + '-' + j;
+                            const dist = Math.hypot(b.x - a.x, b.y - a.y);
+                            const midPan = (((a.x + b.x) / 2) / window.innerWidth * 2 - 1) * 0.75;
+                            if (dist < DISCONNECT_DIST) {
+                                const strength = Math.max(0, 1 - (dist / DISCONNECT_DIST));
+                                a.proximityBoost = Math.max(a.proximityBoost, strength);
+                                b.proximityBoost = Math.max(b.proximityBoost, strength);
+                                if (dist < CONNECT_DIST && !activePairs.has(pairKey)) {
+                                    activePairs.add(pairKey);
+                                    triggerSubtleMurmur(true, midPan);
+                                }
+                            } else if (activePairs.has(pairKey)) {
+                                activePairs.delete(pairKey);
+                                triggerSubtleMurmur(false, midPan);
+                            }
                         }
-                    } else if (activePairs.has(pairKey)) {
-                        activePairs.delete(pairKey);
-                        triggerSubtleMurmur(false, midPan);
                     }
+                } else {
+                    activePairs.clear();
                 }
             }
 
@@ -295,6 +338,44 @@
 
                 orb.el.style.transform = 'translate3d(' + orb.x + 'px, ' + orb.y + 'px, 0)';
 
+                if (!orb.isPlaying && orb.fadeLevel === 0) return;
+
+                const cur = orb.decks[orb.activeDeck];
+                const nxt = orb.decks[1 - orb.activeDeck];
+                const dur = cur.audio.duration;
+
+                if (dur && isFinite(dur)) {
+                    if (dur <= LOOP_XFADE * 2.2) {
+                        cur.audio.loop = true;
+                        cur.vol = 1; nxt.vol = 0;
+                    } else {
+                        cur.audio.loop = false;
+                        const timeLeft = dur - cur.audio.currentTime;
+                        if (!orb.isCrossfading && timeLeft <= LOOP_XFADE && timeLeft > 0) {
+                            orb.isCrossfading = true;
+                            nxt.audio.currentTime = 0;
+                            nxt.audio.play().catch(() => {});
+                        }
+                        if (orb.isCrossfading) {
+                            const p = Math.max(0, Math.min(1, 1 - (timeLeft / LOOP_XFADE)));
+                            const smoothP = p * p * (3 - 2 * p);
+                            cur.vol = 1 - smoothP;
+                            nxt.vol = smoothP;
+                            if (timeLeft <= 0.05 || cur.audio.ended) {
+                                cur.audio.pause();
+                                cur.audio.currentTime = 0;
+                                cur.vol = 0; nxt.vol = 1;
+                                orb.activeDeck = 1 - orb.activeDeck;
+                                orb.isCrossfading = false;
+                            }
+                        } else {
+                            cur.vol = 1; nxt.vol = 0;
+                        }
+                    }
+                } else {
+                    cur.vol = 1; nxt.vol = 0;
+                }
+
                 const fadeStep = 1 / (FADE_TIME * 60);
                 if (orb.isPlaying && orb.fadeLevel < 1) orb.fadeLevel = Math.min(1, orb.fadeLevel + fadeStep);
                 else if (!orb.isPlaying && orb.fadeLevel > 0) orb.fadeLevel = Math.max(0, orb.fadeLevel - fadeStep);
@@ -306,13 +387,14 @@
                 const finalVolume = Math.max(0, Math.min(1, smoothFade * groupBalance * distanceAttenuation));
                 const wetSendLevel = finalVolume * (orb.proximityBoost * 0.55);
 
-                if (orb.audioNodes && audioCtx) {
+                if (orb.audioReady && audioCtx) {
                     const now = audioCtx.currentTime;
-                    orb.audioNodes.panner.pan.setTargetAtTime(pan, now, 0.08);
-                    orb.audioNodes.gain.gain.setTargetAtTime(finalVolume, now, 0.08);
-                    orb.audioNodes.reverbSend.gain.setTargetAtTime(wetSendLevel, now, 0.15);
+                    orb.panner.pan.setTargetAtTime(pan, now, 0.08);
+                    orb.masterGain.gain.setTargetAtTime(finalVolume, now, 0.08);
+                    orb.reverbSend.gain.setTargetAtTime(wetSendLevel, now, 0.15);
+                    orb.decks.forEach(d => d.gain.gain.setTargetAtTime(d.vol, now, 0.03));
                 } else {
-                    orb.audio.volume = finalVolume;
+                    orb.decks.forEach(d => d.audio.volume = finalVolume * d.vol);
                 }
             });
             requestAnimationFrame(animate);
